@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -74,9 +74,13 @@ main{max-width:1140px;margin:0 auto;padding:28px 20px}
           border-radius:0 6px 6px 0;font-size:12px;color:#7f4800;margin-top:16px}
 .footnote{font-size:11px;color:var(--muted);text-align:center;margin-top:36px;
           padding-top:16px;border-top:1px solid var(--border);line-height:1.8}
+.aviso-stale{background:#fff4e5;border:1px solid #f0b37e;border-left:4px solid #e8873a;
+          color:#6b3e10;border-radius:8px;padding:14px 16px;margin-bottom:20px;
+          font-size:14px;line-height:1.6}
 @media(max-width:600px){
   header{padding:16px 14px} header h1{font-size:18px}
   main{padding:16px 10px} .card{padding:16px 14px}
+  .aviso-stale{padding:12px 14px;font-size:13px}
 }
 """
 
@@ -483,11 +487,44 @@ def build_kpis(m: pd.DataFrame, slug: str) -> str:
 
 # ── ensamblado final ──────────────────────────────────────────────────────────
 
+_MES_ABBR = ["ene", "feb", "mar", "abr", "may", "jun",
+             "jul", "ago", "sep", "oct", "nov", "dic"]
+
+
+def meses_de_antiguedad(slug: str) -> int | None:
+    """Meses entre la encuesta y hoy. None si el slug no se puede parsear."""
+    try:
+        abbr, anio = slug.split("-")
+        mes = _MES_ABBR.index(abbr.lower()) + 1
+        hoy = date.today()
+        return (hoy.year - int(anio)) * 12 + (hoy.month - mes)
+    except (ValueError, IndexError):
+        return None
+
+
+def aviso_antiguedad(slug: str) -> str:
+    """Banner cuando el REM publicado tiene rezago. El BCRA a veces deja de
+    publicar varios meses (p.ej. no publicó sep ni oct 2026), y sin esto el
+    reporte muestra expectativas viejas sin ninguna señal de que lo son."""
+    meses = meses_de_antiguedad(slug)
+    if meses is None or meses < 2:
+        return ""
+    return (
+        '<div class="aviso-stale">'
+        f'<strong>Datos de hace {meses} meses.</strong> La última encuesta '
+        f'publicada por el BCRA es <strong>{slug}</strong>; desde entonces no '
+        'hubo relevamientos nuevos. Las expectativas de abajo no reflejan lo '
+        'que el mercado piensa hoy.'
+        '</div>'
+    )
+
+
 def build_html(df_exp: pd.DataFrame, df_hist: pd.DataFrame,
                tc_base: float, usd_yield_tna: float) -> str:
     m = compute_metrics(df_exp, tc_base, usd_yield_tna)
     slug = df_exp["survey_slug"].iloc[0]
     ts = datetime.now().strftime("%d/%m/%Y %H:%M")
+    stale_html = aviso_antiguedad(slug)
 
     kpis_html     = build_kpis(m, slug)
     table_html    = build_table(m)
@@ -515,6 +552,7 @@ def build_html(df_exp: pd.DataFrame, df_hist: pd.DataFrame,
   <p>Relevamiento de Expectativas de Mercado · Encuesta {slug} · Generado: {ts}</p>
 </header>
 <main>
+{stale_html}
 
 <!-- KPIs -->
 {kpis_html}
